@@ -36,6 +36,11 @@ type s3Client struct {
 	chunkSize   int64
 	dlWorkers   int
 	testBaseURL string
+	// skipUploadChecksums omits the X-Amz-Checksum-* headers on uploads for
+	// S3-compatible stores that reject CRC64NVME (older MinIO, Ceph RGW,
+	// OVH). Driven by AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED, the
+	// same setting the official AWS SDKs use.
+	skipUploadChecksums bool
 }
 
 const (
@@ -54,12 +59,22 @@ func newS3Client(region string) (*s3Client, error) {
 		ReadBufferSize:      128 << 10,
 	}
 	return &s3Client{
-		region:    region,
-		creds:     creds,
-		http:      &http.Client{Transport: transport},
-		chunkSize: defaultDownloadChunkSize,
-		dlWorkers: defaultDownloadWorkers,
+		region:              region,
+		creds:               creds,
+		http:                &http.Client{Transport: transport},
+		chunkSize:           defaultDownloadChunkSize,
+		dlWorkers:           defaultDownloadWorkers,
+		skipUploadChecksums: requestChecksumsWhenRequired(),
 	}, nil
+}
+
+// requestChecksumsWhenRequired reports whether upload checksums should be
+// skipped, honoring the AWS SDK setting AWS_REQUEST_CHECKSUM_CALCULATION.
+// S3 never *requires* a checksum for these uploads, so WHEN_REQUIRED means
+// "don't send any" — useful for S3-compatible stores that reject CRC64NVME.
+// The default (unset or WHEN_SUPPORTED) keeps sending them.
+func requestChecksumsWhenRequired() bool {
+	return strings.EqualFold(os.Getenv("AWS_REQUEST_CHECKSUM_CALCULATION"), "WHEN_REQUIRED")
 }
 
 type s3ObjInfo struct {

@@ -235,9 +235,13 @@ func crc64Base64(h hash.Hash64) string {
 }
 
 func (c *s3Client) putSingle(ctx context.Context, bucket, key string, r io.ReadSeeker, size int64, contentType string, meta map[string]string) error {
-	checksum, err := crc64Of(r)
-	if err != nil {
-		return errors.Wrap(err, "compute CRC64-NVME checksum")
+	var checksum string
+	if !c.skipUploadChecksums {
+		var err error
+		checksum, err = crc64Of(r)
+		if err != nil {
+			return errors.Wrap(err, "compute CRC64-NVME checksum")
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.objectURL(bucket, key), r)
 	if err != nil {
@@ -247,8 +251,10 @@ func (c *s3Client) putSingle(ctx context.Context, bucket, key string, r io.ReadS
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	req.Header.Set("X-Amz-Checksum-Crc64nvme", checksum)
-	req.Header.Set("X-Amz-Checksum-Algorithm", "CRC64NVME")
+	if checksum != "" {
+		req.Header.Set("X-Amz-Checksum-Crc64nvme", checksum)
+		req.Header.Set("X-Amz-Checksum-Algorithm", "CRC64NVME")
+	}
 	for k, v := range meta {
 		req.Header.Set("X-Amz-Meta-"+k, v)
 	}
@@ -342,7 +348,9 @@ func (c *s3Client) createMultipartUpload(ctx context.Context, bucket, key, conte
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	req.Header.Set("X-Amz-Checksum-Algorithm", "CRC64NVME")
+	if !c.skipUploadChecksums {
+		req.Header.Set("X-Amz-Checksum-Algorithm", "CRC64NVME")
+	}
 	for k, v := range meta {
 		req.Header.Set("X-Amz-Meta-"+k, v)
 	}
@@ -372,14 +380,17 @@ type uploadPartResult struct {
 }
 
 func (c *s3Client) uploadPart(ctx context.Context, bucket, key, uploadID string, partNum int, r io.ReadSeeker, size int64) (uploadPartResult, error) {
-	h := crc64nvme.New()
-	if _, err := io.Copy(h, r); err != nil {
-		return uploadPartResult{}, err
+	var checksum string
+	if !c.skipUploadChecksums {
+		h := crc64nvme.New()
+		if _, err := io.Copy(h, r); err != nil {
+			return uploadPartResult{}, err
+		}
+		if _, err := r.Seek(0, io.SeekStart); err != nil {
+			return uploadPartResult{}, err
+		}
+		checksum = crc64Base64(h)
 	}
-	if _, err := r.Seek(0, io.SeekStart); err != nil {
-		return uploadPartResult{}, err
-	}
-	checksum := crc64Base64(h)
 
 	u := fmt.Sprintf("%s?partNumber=%d&uploadId=%s", c.objectURL(bucket, key), partNum, url.QueryEscape(uploadID))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u, r)
@@ -387,7 +398,9 @@ func (c *s3Client) uploadPart(ctx context.Context, bucket, key, uploadID string,
 		return uploadPartResult{}, err
 	}
 	req.ContentLength = size
-	req.Header.Set("X-Amz-Checksum-Crc64nvme", checksum)
+	if checksum != "" {
+		req.Header.Set("X-Amz-Checksum-Crc64nvme", checksum)
+	}
 	c.sign(req)
 	resp, err := c.http.Do(req) //nolint:gosec
 	if err != nil {
