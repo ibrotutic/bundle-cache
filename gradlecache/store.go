@@ -34,7 +34,7 @@ type bundleStore interface {
 	putStream(ctx context.Context, commit, cacheKey string, r io.Reader) (int64, error)
 }
 
-func newStore(bucket, region, cachewURL, keyPrefix string) (bundleStore, error) {
+func newStore(bucket, region, cachewURL, keyPrefix, s3Endpoint string) (bundleStore, error) {
 	if cachewURL != "" {
 		return newCachewClient(cachewURL), nil
 	}
@@ -43,7 +43,7 @@ func newStore(bucket, region, cachewURL, keyPrefix string) (bundleStore, error) 
 	if bucket == "" {
 		return newGHACacheStore()
 	}
-	client, err := newS3Client(region)
+	client, err := newS3Client(region, s3Endpoint)
 	if err != nil {
 		return nil, err
 	}

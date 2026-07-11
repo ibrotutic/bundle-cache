@@ -36,6 +36,11 @@ type s3Client struct {
 	chunkSize   int64
 	dlWorkers   int
 	testBaseURL string
+	// endpoint is an optional custom base URL for S3-compatible stores
+	// (e.g. MinIO, Ceph RGW). When set, objects are addressed path-style
+	// ({endpoint}/{bucket}/{key}) and requests are still SigV4-signed.
+	// Empty means the default AWS virtual-hosted endpoint.
+	endpoint string
 }
 
 const (
@@ -43,7 +48,14 @@ const (
 	defaultDownloadWorkers   = 8
 )
 
-func newS3Client(region string) (*s3Client, error) {
+func newS3Client(region, endpoint string) (*s3Client, error) {
+	if endpoint != "" {
+		u, err := url.Parse(endpoint)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return nil, errors.Errorf("invalid S3 endpoint %q: must be an http(s) URL", endpoint)
+		}
+		endpoint = strings.TrimRight(endpoint, "/")
+	}
 	creds, err := resolveAWSCredentials(region)
 	if err != nil {
 		return nil, errors.Wrap(err, "resolve AWS credentials")
@@ -59,6 +71,7 @@ func newS3Client(region string) (*s3Client, error) {
 		http:      &http.Client{Transport: transport},
 		chunkSize: defaultDownloadChunkSize,
 		dlWorkers: defaultDownloadWorkers,
+		endpoint:  endpoint,
 	}, nil
 }
 
@@ -234,6 +247,10 @@ func (c *s3Client) objectURL(bucket, key string) string {
 	var sb strings.Builder
 	if c.testBaseURL != "" {
 		sb.WriteString(strings.TrimRight(c.testBaseURL, "/"))
+		sb.WriteByte('/')
+		sb.WriteString(bucket)
+	} else if c.endpoint != "" {
+		sb.WriteString(c.endpoint)
 		sb.WriteByte('/')
 		sb.WriteString(bucket)
 	} else {

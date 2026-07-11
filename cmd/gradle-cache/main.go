@@ -41,6 +41,7 @@ type backendFlags struct {
 	Bucket        string `help:"S3 bucket name."`
 	Region        string `help:"AWS region." default:"us-west-2" env:"AWS_REGION"`
 	KeyPrefix     string `help:"Optional path prefix prepended to all S3 object keys." name:"key-prefix"`
+	S3Endpoint    string `help:"Custom endpoint URL for S3-compatible stores (e.g. http://minio:9000). Objects are addressed path-style. Defaults to AWS." name:"s3-endpoint" env:"AWS_ENDPOINT_URL_S3,AWS_ENDPOINT_URL"`
 	CachewURL     string `help:"Cachew server URL (e.g. http://localhost:8080). Mutually exclusive with --bucket." name:"cachew-url"`
 	GithubActions bool   `help:"Use the GitHub Actions Cache backend." name:"github-actions"`
 }
@@ -61,6 +62,9 @@ func (f *backendFlags) validate() error {
 	}
 	if set > 1 {
 		return errors.New("--bucket, --cachew-url, and --github-actions are mutually exclusive")
+	}
+	if f.S3Endpoint != "" && f.Bucket == "" {
+		return errors.New("--s3-endpoint requires --bucket")
 	}
 	return nil
 }
@@ -113,6 +117,7 @@ func (c *RestoreCmd) Run(ctx context.Context, metrics gradlecache.MetricsClient)
 		Region:         c.Region,
 		CachewURL:      c.CachewURL,
 		KeyPrefix:      c.KeyPrefix,
+		S3Endpoint:     c.S3Endpoint,
 		CacheKey:       c.CacheKey,
 		GitDir:         c.GitDir,
 		Ref:            c.Ref,
@@ -151,6 +156,7 @@ func (c *RestoreDeltaCmd) Run(ctx context.Context, metrics gradlecache.MetricsCl
 		Region:         c.Region,
 		CachewURL:      c.CachewURL,
 		KeyPrefix:      c.KeyPrefix,
+		S3Endpoint:     c.S3Endpoint,
 		CacheKey:       c.CacheKey,
 		Branch:         c.Branch,
 		GradleUserHome: c.GradleUserHome,
@@ -186,6 +192,7 @@ func (c *SaveCmd) Run(ctx context.Context, metrics gradlecache.MetricsClient) er
 		Region:         c.Region,
 		CachewURL:      c.CachewURL,
 		KeyPrefix:      c.KeyPrefix,
+		S3Endpoint:     c.S3Endpoint,
 		CacheKey:       c.CacheKey,
 		Commit:         c.Commit,
 		GitDir:         c.GitDir,
@@ -221,6 +228,7 @@ func (c *SaveDeltaCmd) Run(ctx context.Context, metrics gradlecache.MetricsClien
 		Region:         c.Region,
 		CachewURL:      c.CachewURL,
 		KeyPrefix:      c.KeyPrefix,
+		S3Endpoint:     c.S3Endpoint,
 		CacheKey:       c.CacheKey,
 		Branch:         c.Branch,
 		GradleUserHome: c.GradleUserHome,

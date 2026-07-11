@@ -206,6 +206,9 @@ type RestoreConfig struct {
 	CachewURL string
 	// KeyPrefix is an optional path prefix prepended to all S3 object keys.
 	KeyPrefix string
+	// S3Endpoint is an optional custom endpoint URL for S3-compatible stores
+	// (e.g. MinIO, Ceph RGW), addressed path-style. Empty means AWS.
+	S3Endpoint string
 	// CacheKey is the bundle identifier (e.g. "my-project:assembleRelease").
 	CacheKey string
 	// GitDir is the path to the git repository for history walking. Defaults to ".".
@@ -311,7 +314,7 @@ func Restore(ctx context.Context, cfg RestoreConfig) error {
 	}
 	log := cfg.Logger
 
-	store, err := newStore(cfg.Bucket, cfg.Region, cfg.CachewURL, cfg.KeyPrefix)
+	store, err := newStore(cfg.Bucket, cfg.Region, cfg.CachewURL, cfg.KeyPrefix, cfg.S3Endpoint)
 	if err != nil {
 		return err
 	}
